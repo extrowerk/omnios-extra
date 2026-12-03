@@ -18,20 +18,37 @@
 
 PROG=nebula
 PKG=ooce/network/nebula
-VER=1.12.0
+# Upstream release, and the release of the illumos fork built on it
+UPVER=1.12.0
+FORKREL=3
+# The package version: 1.12.0.3 sorts after every fork release of 1.12.0 and
+# before upstream's next release
+VER=$UPVER.$FORKREL
+# The source tarball: git archive of the fork with the Go modules vendored, so
+# the build needs no network. Place it at <mirror>/nebula/ and build with -M.
+SRCVER=$UPVER-illumos.$FORKREL
+BUILDDIR=$PROG-$SRCVER
+set_checksum sha256 c298decbe055ab7c6a8b951ead76887c58ef9e934c210ca7cadb5e8885eaafe0
 SUMMARY="Nebula"
-DESC="A scalable overlay networking tool with a focus on performance, simplicity and security."
+DESC="A scalable overlay networking tool with a focus on performance, \
+simplicity and security"
+
+CONFIG=etc/${PREFIX#/}/$PROG
 
 RUN_DEPENDS_IPS="driver/tuntap"
 
 XFORM_ARGS+="
     -DPREFIX=${PREFIX#/}
     -DPROG=$PROG
+    -DVERSION=$SRCVER
     -DSERVICE=$PKG
+    -DCONFIG=$CONFIG
+    -DGROUP=$PROG
 "
 
 set_arch 64
-set_gover
+# go.mod asks for go 1.27.3
+set_gover 1.27
 
 build() {
     logmsg "Building 64-bit"
@@ -40,29 +57,36 @@ build() {
 
     export CGO_ENABLED=0
     export GOOS=illumos
+    # Build only from the vendored modules
+    export GOFLAGS=-mod=vendor
+    export GOPROXY=off
 
-	gmake bin
-
-#    logcmd $SHELL -x ./build_dist.sh --box ./cmd/tailscaled \
-#        || logerr "failed to compile tailscaled"
-#    logcmd $ELFEDIT \
-#        -e "ehdr:ei_osabi ELFOSABI_SOLARIS" \
-#        -e "ehdr:ei_abiversion EAV_SUNW_CURRENT" \
-#        tailscaled \
-#        || logerr "failed to fixup elf headers"
+    for cmd in nebula nebula-cert; do
+        logcmd go build -trimpath \
+            -ldflags "-s -w -X main.Build=$SRCVER" \
+            -o $cmd ./cmd/$cmd \
+            || logerr "failed to build $cmd"
+    done
 
     popd >/dev/null
 }
 
 init
-# Use extrowerk fork until it is fully upstreamed
-clone_go_source $PROG extrowerk "v$VER-illumos.2"
+# The illumos fork, https://github.com/extrowerk/nebula, until
+# https://github.com/slackhq/nebula/pull/2037 is merged
+download_source $PROG $PROG $SRCVER
 patch_source
 prep_build
 build
-install_go nebula nebula-cert $DESTDIR/$PREFIX/sbin
-#xform files/$PROG.xml > $TMPDIR/network-$PROG.xml
-#install_smf ooce network-$PROG.xml
+install_go nebula
+install_go nebula-cert nebula-cert
+logcmd $MKDIR -p $DESTDIR/$CONFIG || logerr "mkdir $CONFIG failed"
+logcmd $CP $TMPDIR/$BUILDDIR/examples/config.yml \
+    $DESTDIR/$CONFIG/config.yml.sample || logerr "copying sample config failed"
+xform files/$PROG.xml > $TMPDIR/network-$PROG.xml
+install_smf ooce network-$PROG.xml
+install_authattr
+install_profattr
 make_package
 clean_up
 

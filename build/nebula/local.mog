@@ -8,9 +8,17 @@
 # source. A copy of the CDDL is also available via the Internet at
 # http://www.illumos.org/license/CDDL.
 
-# Copyright 2023 OmniOS Community Edition (OmniOSce) Association.
-
-#link path=$(PREFIX)/bin/tailscale target=../sbin/tailscaled
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 license LICENSE license=MIT
 
+# Members of the $(GROUP) group can edit the configuration and, with
+# local_api.control.group: $(GROUP) in it, use nebula ctl. The daemon runs as
+# root (see files/nebula.xml) and reads the keys from here.
+group groupname=$(GROUP) gid=58
+<transform dir path=$(CONFIG)$ -> set group $(GROUP)>
+<transform dir path=$(CONFIG)$ -> set mode 0770>
+<transform file path=$(CONFIG)/ -> set preserve renamenew>
+
+<transform file path=$(PREFIX)/bin/$(PROG)$ \
+    -> set restart_fmri svc:/$(SERVICE):default>
